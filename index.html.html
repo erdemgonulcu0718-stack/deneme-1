@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEON STRIKE FPS</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#08101b;color:#eaf8ff;font-family:Arial}canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 5px #000}.panel{background:#07111ddd;border:1px solid #54dcff66;border-radius:9px;padding:9px 13px}
+#top{position:absolute;top:16px;left:18px;right:18px;display:flex;justify-content:space-between;font-weight:bold;letter-spacing:1px}
+#bottom{position:absolute;bottom:16px;left:18px;display:flex;gap:9px;align-items:end}#healthbar{height:8px;width:155px;background:#263746;border-radius:8px;margin-top:5px;overflow:hidden}#healthfill{height:100%;width:100%;background:#37e68c}
+#ammo{position:absolute;right:18px;bottom:16px;text-align:right;font-size:25px;font-weight:900}#weapon{font-size:13px;color:#6eeaff}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:27px;color:#dffaff}
+#msg{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center;width:min(92%,620px);pointer-events:auto}
+h1{font-size:clamp(38px,7vw,72px);color:#69eaff;margin:0;text-shadow:0 0 24px #00bfff}
+button{border:0;border-radius:8px;padding:13px 25px;background:#22cce9;color:#03121b;font-weight:900;font-size:16px;cursor:pointer}
+#hit{position:absolute;inset:0;background:#ff263322;opacity:0;transition:opacity .1s}
+#hint{font-size:12px;color:#b4cad8;line-height:1.7}
+</style></head><body><canvas id="c"></canvas><div id="hud">
+<div id="top"><div class="panel">NEON STRIKE <span style="font-size:11px;color:#9bb7c9"> / ARENA 01</span></div><div class="panel">SKOR <span id="score">0</span>　 DALGA <span id="wave">1</span></div></div>
+<div id="cross">+</div><div id="hit"></div>
+<div id="bottom"><div class="panel">CAN <b id="hp">100</b><div id="healthbar"><div id="healthfill"></div></div></div><div class="panel">DURUM<br><b id="status">HAZIR</b></div></div>
+<div id="ammo" class="panel"><span id="bullets">12</span> <span style="font-size:12px">/ <span id="maxammo">12</span><br><span id="weapon">TABANCA</span></span></div>
+<div id="msg"><h1>NEON STRIKE</h1><p>Robot dalgalarına karşı savaş!</p><div id="hint"><b>WASD</b> hareket · <b>Fare</b> bakış · <b>Sol tık</b> ateş<br><b>Sağ tık</b> nişan al · <b>1 / 2 / 3</b> silah değiştir · <b>R</b> şarjör</div><br><button id="start">OYUNA BAŞLA</button></div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('c'),g=c.getContext('2d'),$=x=>document.getElementById(x);
+let W,H,keys={},run=false,locked=false,aim=false,last=0,spawn=0,wave=1,enemies=[],z=[];
+const map=["1111111111111111","1000000000000001","1000100001000001","1000100001000001","1000000000000001","1011000000110001","1000000000000001","1000011100000001","1000010000000001","1000000000000001","1000001100000001","1000000000000001","1111111111111111"];
+const weapons=[
+{name:"TABANCA",max:12,ammo:12,delay:.32,damage:1,spread:.075,reload:1.0,pellets:1,color:"#c5d9e6"},
+{name:"TAARRUZ TÜFEĞİ",max:30,ammo:30,delay:.105,damage:1,spread:.045,reload:1.35,pellets:1,color:"#64e5ff"},
+{name:"POMPALI",max:6,ammo:6,delay:.72,damage:1,spread:.20,reload:1.55,pellets:6,color:"#ffbd68"}
+];
+let wi=0,lastShot=0,P={x:2.5,y:2.5,a:0,hp:100,score:0,reload:0};
+const FOV=Math.PI/3;
+function resize(){W=c.width=innerWidth;H=c.height=innerHeight}addEventListener('resize',resize);resize();
+function wall(x,y){return x<0||y<0||x>=16||y>=13||map[Math.floor(y)][Math.floor(x)]==='1'}
+function norm(a){while(a>Math.PI)a-=6.283;while(a<-Math.PI)a+=6.283;return a}
+function cast(a){let d=0;while(d<22){d+=.025;let x=P.x+Math.cos(a)*d,y=P.y+Math.sin(a)*d;if(wall(x,y))return d*Math.cos(norm(a-P.a))}return 22}
+function hud(){$('hp').textContent=Math.max(0,Math.ceil(P.hp));$('healthfill').style.width=Math.max(0,P.hp)+'%';$('score').textContent=P.score;$('wave').textContent=wave;$('bullets').textContent=weapons[wi].ammo;$('maxammo').textContent=weapons[wi].max;$('weapon').textContent=weapons[wi].name}
+function choose(n){wi=n;hud();$('status').textContent=weapons[wi].name}
+function spawnEnemy(){for(let k=0;k<100;k++){let x=1+Math.random()*14,y=1+Math.random()*11;if(!wall(x,y)&&Math.hypot(x-P.x,y-P.y)>4){enemies.push({x,y,hp:wi===2?3:2,atk:0,flash:0});return}}}
+function reload(){let w=weapons[wi];if(P.reload<=0&&w.ammo<w.max){P.reload=w.reload;$('status').textContent='DOLDURULUYOR'}}
+function shoot(){if(!run||!locked||P.reload>0)return;let w=weapons[wi],now=performance.now()/1000;if(now-lastShot<w.delay)return;lastShot=now;if(w.ammo<=0){reload();return}w.ammo--;for(let p=0;p<w.pellets;p++){let spread=(Math.random()-.5)*w.spread*(aim?.35:1),best=.10+(wi===2?.16:0),target=null;for(let e of enemies){let a=norm(Math.atan2(e.y-P.y,e.x-P.x)-P.a-spread),d=Math.hypot(e.x-P.x,e.y-P.y);if(Math.abs(a)<best&&d<cast(P.a+a)+.3){best=Math.abs(a);target=e}}if(target){target.hp-=w.damage;target.flash=.12;if(target.hp<=0){enemies=enemies.filter(q=>q!==target);P.score+=100}}}hud()}
+function start(){P={x:2.5,y:2.5,a:0,hp:100,score:0,reload:0};weapons.forEach(w=>w.ammo=w.max);enemies=[];wave=1;for(let i=0;i<5;i++)spawnEnemy();run=true;$('msg').style.display='none';c.requestPointerLock?.();last=performance.now();requestAnimationFrame(loop);hud()}
+$('start').onclick=start;
+document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===c);
+document.addEventListener('mousemove',e=>{if(run&&locked)P.a+=e.movementX*.0024});
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Digit1')choose(0);if(e.code==='Digit2')choose(1);if(e.code==='Digit3')choose(2);if(e.code==='KeyR')reload()});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+c.addEventListener('mousedown',e=>{if(!locked){c.requestPointerLock?.();return}if(e.button===0)shoot();if(e.button===2)aim=true});
+document.addEventListener('mouseup',e=>{if(e.button===2)aim=false});
+c.addEventListener('contextmenu',e=>e.preventDefault());
+function update(dt){let sp=3*dt,dx=0,dy=0;if(keys.KeyW||keys.ArrowUp){dx+=Math.cos(P.a)*sp;dy+=Math.sin(P.a)*sp}if(keys.KeyS||keys.ArrowDown){dx-=Math.cos(P.a)*sp;dy-=Math.sin(P.a)*sp}if(keys.KeyA){dx+=Math.cos(P.a-Math.PI/2)*sp;dy+=Math.sin(P.a-Math.PI/2)*sp}if(keys.KeyD){dx+=Math.cos(P.a+Math.PI/2)*sp;dy+=Math.sin(P.a+Math.PI/2)*sp}if(!wall(P.x+dx,P.y))P.x+=dx;if(!wall(P.x,P.y+dy))P.y+=dy;
+if(P.reload>0){P.reload-=dt;if(P.reload<=0){weapons[wi].ammo=weapons[wi].max;$('status').textContent='SAVAŞTA';hud()}}
+spawn-=dt;if(spawn<=0&&enemies.length<Math.min(5+wave*2,18)){spawnEnemy();spawn=1.4}
+for(let e of enemies){e.flash=Math.max(0,e.flash-dt);e.atk-=dt;let dx=P.x-e.x,dy=P.y-e.y,d=Math.hypot(dx,dy);if(d>.7){let s=1.0*dt,nx=e.x+dx/d*s,ny=e.y+dy/d*s;if(!wall(nx,e.y))e.x=nx;if(!wall(e.x,ny))e.y=ny}else if(e.atk<=0){P.hp-=8;e.atk=1; $('hit').style.opacity='.8';setTimeout(()=>$('hit').style.opacity='0',90);hud()}}
+if(P.hp<=0){run=false;document.exitPointerLock?.();$('msg').style.display='block';$('msg').innerHTML=`<h1>OYUN BİTTİ</h1><p>Skorun: <b>${P.score}</b></p><button id="again">TEKRAR OYNA</button>`;$('again').onclick=start}
+if(!enemies.length){wave++;for(let i=0;i<Math.min(3+wave,13);i++)spawnEnemy();P.hp=Math.min(100,P.hp+12);hud()}}
+function draw(){let sky=g.createLinearGradient(0,0,0,H/2);sky.addColorStop(0,'#101c34');sky.addColorStop(1,'#35465a');g.fillStyle=sky;g.fillRect(0,0,W,H/2);let fl=g.createLinearGradient(0,H/2,0,H);fl.addColorStop(0,'#293746');fl.addColorStop(1,'#070c13');g.fillStyle=fl;g.fillRect(0,H/2,W,H/2);
+let n=Math.ceil(W/3);z=[];for(let i=0;i<n;i++){let a=P.a-FOV/2+i/n*FOV,d=Math.max(.05,cast(a));z[i]=d;let h=Math.min(H,H/d),s=Math.max(30,185-d*12);g.fillStyle=`rgb(${s*.45},${s*.7},${s*.92})`;g.fillRect(i*3,(H-h)/2,3,h)}
+let list=enemies.map(e=>({...e,d:Math.hypot(e.x-P.x,e.y-P.y),a:norm(Math.atan2(e.y-P.y,e.x-P.x)-P.a)})).sort((a,b)=>b.d-a.d);
+for(let e of list){if(Math.abs(e.a)>FOV*.8)continue;let sx=(.5+e.a/FOV)*W,size=Math.min(H,H/(e.d*.85));if(e.d>z[Math.max(0,Math.min(n-1,Math.floor(sx/3)))]-.1)continue;g.save();g.translate(sx,H/2-size*.48);g.shadowColor='#ff315d';g.shadowBlur=16;g.fillStyle=e.flash?'#fff':'#c52c50';g.fillRect(-size*.22,size*.15,size*.44,size*.58);g.fillStyle='#f04b6c';g.fillRect(-size*.28,size*.04,size*.56,size*.2);g.fillStyle='#152432';g.fillRect(-size*.18,size*.12,size*.36,size*.1);g.fillStyle='#72f5ff';g.fillRect(-size*.12,size*.13,size*.08,size*.035);g.fillRect(size*.04,size*.13,size*.08,size*.035);g.fillStyle='#76243d';g.fillRect(-size*.28,size*.7,size*.18,size*.28);g.fillRect(size*.1,size*.7,size*.18,size*.28);g.restore()}
+let scale=aim?.65:1;g.save();g.translate(W/2,H+12);g.scale(scale,scale);let col=weapons[wi].color;g.fillStyle='#101a26';g.beginPath();g.moveTo(-55,0);g.lineTo(-40,-105);g.lineTo(40,-105);g.lineTo(58,0);g.fill();g.fillStyle='#344c60';if(wi===0){g.fillRect(-22,-145,44,75);g.fillRect(-12,-172,24,45)}else if(wi===1){g.fillRect(-24,-150,48,95);g.fillRect(-10,-205,20,65);g.fillRect(22,-132,42,12)}else{g.fillRect(-30,-145,60,82);g.fillRect(-12,-200,24,65);g.fillRect(-37,-135,74,12)}g.fillStyle=col;g.fillRect(-4,-167,8,22);g.restore();
+$('cross').style.fontSize=aim?'16px':'27px';$('cross').style.color=aim?'#fff':'#dffaff';$('cross').style.textShadow=aim?'0 0 8px #ffef9a':'0 0 8px #00dfff';
+}
+function loop(t){if(!run)return;let dt=Math.min(.04,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(loop)}
+})();
+</script></body></html>
